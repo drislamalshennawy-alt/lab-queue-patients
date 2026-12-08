@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>حجز دور المعمل</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: #f1f5f9;
+      color: #0f172a;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .card {
+      width: 100%;
+      max-width: 420px;
+      background: #ffffff;
+      border-radius: 18px;
+      padding: 24px;
+      box-shadow: 0 10px 25px rgba(15, 23, 42, 0.08);
+    }
+    h1 {
+      margin: 0 0 6px;
+      font-size: 1.35rem;
+      color: #0f172a;
+    }
+    .subtitle {
+      margin: 0 0 20px;
+      font-size: 0.92rem;
+      color: #475569;
+    }
+    .live-bar {
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      color: #1e3a8a;
+      border-radius: 12px;
+      padding: 12px 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 20px;
+      font-size: 0.95rem;
+    }
+    .live-num {
+      font-weight: 800;
+      font-size: 1.25rem;
+      color: #1d4ed8;
+    }
+    label {
+      display: block;
+      margin-bottom: 8px;
+      font-weight: 600;
+      font-size: 0.95rem;
+    }
+    input {
+      width: 100%;
+      padding: 13px 14px;
+      border: 1.5px solid #cbd5e1;
+      border-radius: 12px;
+      font-size: 1rem;
+      outline: none;
+      margin-bottom: 14px;
+    }
+    input:focus {
+      border-color: #2563eb;
+    }
+    button {
+      width: 100%;
+      padding: 14px;
+      border: none;
+      border-radius: 12px;
+      background: #2563eb;
+      color: #ffffff;
+      font-size: 1.05rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    button:disabled {
+      background: #94a3b8;
+      cursor: not-allowed;
+    }
+    .ticket-box {
+      display: none;
+      text-align: center;
+      background: #f0fdf4;
+      border: 1.5px solid #86efac;
+      border-radius: 16px;
+      padding: 20px;
+      margin-top: 10px;
+    }
+    .ticket-badge {
+      display: inline-block;
+      background: #16a34a;
+      color: #fff;
+      font-size: 0.8rem;
+      padding: 4px 10px;
+      border-radius: 999px;
+      margin-bottom: 10px;
+      font-weight: 600;
+    }
+    .ticket-number {
+      font-size: 3rem;
+      font-weight: 800;
+      color: #14532d;
+      line-height: 1.1;
+      margin: 6px 0;
+    }
+    .ticket-name {
+      color: #166534;
+      font-size: 1rem;
+      margin-bottom: 12px;
+      font-weight: 600;
+    }
+    .status-note {
+      font-size: 0.9rem;
+      color: #334155;
+      margin-bottom: 14px;
+    }
+    .secondary-btn {
+      background: #e2e8f0;
+      color: #0f172a;
+      font-size: 0.92rem;
+      padding: 10px;
+    }
+    .error-msg {
+      color: #b91c1c;
+      font-size: 0.88rem;
+      margin-top: -8px;
+      margin-bottom: 12px;
+      min-height: 18px;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>تسجيل دور المعمل</h1>
+    <p class="subtitle">أدخل اسمك أو رقمك للحصول على رقم انتظار فوري</p>
+
+    <div class="live-bar">
+      <span>الرقم الجاري نداؤه الآن:</span>
+      <span class="live-num" id="currentServingText">--</span>
+    </div>
+
+    <div id="formSection">
+      <label for="patientInput">الاسم أو رقم الهاتف / الكود</label>
+      <input
+        type="text"
+        id="patientInput"
+        placeholder="مثال: أحمد محمود أو 010..."
+        maxlength="60"
+        autocomplete="name"
+      />
+      <div class="error-msg" id="errorMsg"></div>
+      <button type="button" id="getNumberBtn">احصل على رقم</button>
+    </div>
+
+    <div class="ticket-box" id="ticketSection">
+      <div class="ticket-badge">تم حجز رقمك بنجاح</div>
+      <div class="ticket-number" id="myTicketNumber">--</div>
+      <div class="ticket-name" id="myTicketName"></div>
+      <div class="status-note" id="queuePositionText">يرجى انتظار ندائك داخل المعمل</div>
+      <button type="button" class="secondary-btn" id="newTicketBtn">حجز رقم جديد</button>
+    </div>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
+    import {
+      getDatabase,
+      ref,
+      runTransaction,
+      onValue,
+      set,
+      push
+    } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-database.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyDk4679hjkOwAQ0aQAFuVbviHsqRfGKloQ",
+      authDomain: "lab-queue-4ac3c.firebaseapp.com",
+      databaseURL: "https://lab-queue-4ac3c-default-rtdb.europe-west1.firebasedatabase.app",
+      projectId: "lab-queue-4ac3c",
+      storageBucket: "lab-queue-4ac3c.firebasestorage.app",
+      messagingSenderId: "428622796446",
+      appId: "1:428622796446:web:1e2347503aa33e8c7b0d8f"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+
+    function getTodayKey() {
+      const now = new Date();
+      const y = now.getFullYear();
+      const m = String(now.getMonth() + 1).padStart(2, "0");
+      const d = String(now.getDate()).padStart(2, "0");
+      return `${y}-${m}-${d}`;
+    }
+
+    const todayKey = getTodayKey();
+    const storageKey = `lab_ticket_${todayKey}`;
+
+    const formSection = document.getElementById("formSection");
+    const ticketSection = document.getElementById("ticketSection");
+    const patientInput = document.getElementById("patientInput");
+    const errorMsg = document.getElementById("errorMsg");
+    const getNumberBtn = document.getElementById("getNumberBtn");
+    const newTicketBtn = document.getElementById("newTicketBtn");
+    const currentServingText = document.getElementById("currentServingText");
+    const myTicketNumber = document.getElementById("myTicketNumber");
+    const myTicketName = document.getElementById("myTicketName");
+    const queuePositionText = document.getElementById("queuePositionText");
+
+    let myNumber = null;
+    let currentServing = 0;
+
+    function updatePositionMessage() {
+      if (!myNumber) return;
+      if (currentServing >= myNumber) {
+        queuePositionText.textContent = "حان دورك الآن أو تم نداؤك، توجه إلى المعمل";
+      } else {
+        const ahead = Math.max(0, myNumber - currentServing - 1);
+        queuePositionText.textContent =
+          ahead === 0
+            ? "أنت التالي مباشرة بعد الرقم الحالي"
+            : `عدد المنتظرين قبلك تقريباً: ${ahead}`;
+      }
+    }
+
+    function showSavedTicket(ticket) {
+      myNumber = ticket.number;
+      formSection.style.display = "none";
+      ticketSection.style.display = "block";
+      myTicketNumber.textContent = ticket.number;
+      myTicketName.textContent = ticket.name;
+      updatePositionMessage();
+    }
+
+    const savedRaw = localStorage.getItem(storageKey);
+    if (savedRaw) {
+      try {
+        showSavedTicket(JSON.parse(savedRaw));
+      } catch (_) {
+        localStorage.removeItem(storageKey);
+      }
+    }
+
+    const servingRef = ref(db, `queues/${todayKey}/currentServing`);
+    onValue(servingRef, (snapshot) => {
+      const val = snapshot.val();
+      currentServing = typeof val === "number" ? val : 0;
+      currentServingText.textContent = currentServing > 0 ? currentServing : "--";
+      updatePositionMessage();
+    });
+
+    getNumberBtn.addEventListener("click", async () => {
+      const name = patientInput.value.trim();
+      errorMsg.textContent = "";
+
+      if (!name) {
+        errorMsg.textContent = "من فضلك اكتب الاسم أو الرقم أولاً.";
+        patientInput.focus();
+        return;
+      }
+
+      getNumberBtn.disabled = true;
+      getNumberBtn.textContent = "جاري حجز الرقم...";
+
+      try {
+        const lastNumRef = ref(db, `queues/${todayKey}/lastNumber`);
+        const txResult = await runTransaction(lastNumRef, (currentVal) => {
+          const base = typeof currentVal === "number" && currentVal >= 0 ? currentVal : 0;
+          return base + 1;
+        });
+
+        if (!txResult.committed || typeof txResult.snapshot.val() !== "number") {
+          throw new Error("Transaction not committed");
+        }
+
+        const assignedNumber = txResult.snapshot.val();
+        const ticketsRef = ref(db, `queues/${todayKey}/tickets`);
+        const newTicketRef = push(ticketsRef);
+
+        const ticketData = {
+          id: newTicketRef.key,
+          number: assignedNumber,
+          name: name,
+          status: "waiting",
+          createdAt: Date.now()
+        };
+
+        await set(newTicketRef, ticketData);
+        localStorage.setItem(storageKey, JSON.stringify(ticketData));
+        showSavedTicket(ticketData);
+      } catch (err) {
+        errorMsg.textContent = "تعذر إتمام الحجز الآن، تأكد من الاتصال بالإنترنت وحاول مجدداً.";
+      } finally {
+        getNumberBtn.disabled = false;
+        getNumberBtn.textContent = "احصل على رقم";
+      }
+    });
+
+    newTicketBtn.addEventListener("click", () => {
+      localStorage.removeItem(storageKey);
+      myNumber = null;
+      patientInput.value = "";
+      errorMsg.textContent = "";
+      ticketSection.style.display = "none";
+      formSection.style.display = "block";
+      patientInput.focus();
+    });
+  </script>
+</body>
+</html>
