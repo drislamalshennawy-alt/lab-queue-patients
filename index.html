@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>حجز دور المعمل</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: "Segoe UI", Tahoma, Arial, sans-serif;
+    }
+
+    body {
+      min-height: 100vh;
+      background: #f1f5f9;
+      color: #0f172a;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 440px;
+      background: #ffffff;
+      border-radius: 18px;
+      padding: 24px;
+      box-shadow: 0 12px 30px rgba(15, 23, 42, 0.08);
+    }
+
+    h1 {
+      font-size: 1.45rem;
+      margin-bottom: 6px;
+      color: #0f172a;
+    }
+
+    .subtitle {
+      font-size: 0.9rem;
+      color: #64748b;
+      margin-bottom: 20px;
+    }
+
+    label {
+      display: block;
+      font-weight: 600;
+      margin-bottom: 8px;
+      font-size: 0.95rem;
+    }
+
+    input[type="text"] {
+      width: 100%;
+      padding: 12px 14px;
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      font-size: 1rem;
+      margin-bottom: 14px;
+    }
+
+    button.primary-btn {
+      width: 100%;
+      padding: 13px;
+      border: none;
+      border-radius: 10px;
+      background: #0284c7;
+      color: #ffffff;
+      font-size: 1rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    button.primary-btn:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+
+    .ticket-box {
+      display: none;
+      text-align: center;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 14px;
+      padding: 20px;
+      margin-top: 10px;
+    }
+
+    .ticket-number {
+      font-size: 3.4rem;
+      font-weight: 800;
+      color: #0284c7;
+      margin: 8px 0;
+    }
+
+    .ticket-name {
+      font-size: 1.1rem;
+      font-weight: 600;
+      color: #1e293b;
+      margin-bottom: 10px;
+    }
+
+    .tip {
+      font-size: 0.85rem;
+      color: #64748b;
+      margin-top: 10px;
+    }
+
+    #turnAlertBanner {
+      display: none;
+      padding: 12px;
+      margin: 14px 0;
+      border-radius: 10px;
+      font-weight: 600;
+      font-size: 0.92rem;
+      text-align: right;
+    }
+
+    .action-btn {
+      margin-top: 10px;
+      padding: 8px 14px;
+      border: none;
+      border-radius: 8px;
+      background: #0f172a;
+      color: #ffffff;
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .error-msg {
+      color: #dc2626;
+      font-size: 0.9rem;
+      margin-top: 10px;
+      min-height: 1.2rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>حجز دور المعمل</h1>
+    <p class="subtitle" id="dateLabel">التاريخ: --</p>
+
+    <div id="formSection">
+      <label for="patientName">اسم المراجع</label>
+      <input type="text" id="patientName" placeholder="اكتب اسمك هنا" maxlength="60" />
+      <button type="button" class="primary-btn" id="bookBtn" onclick="bookTicket()">
+        احصل على رقم
+      </button>
+      <div class="error-msg" id="errorMsg"></div>
+    </div>
+
+    <div class="ticket-box" id="ticketSection">
+      <div>رقم دورك هو</div>
+      <div class="ticket-number" id="myTicketDisplay">--</div>
+      <div class="ticket-name" id="myNameDisplay"></div>
+
+      <div id="turnAlertBanner"></div>
+
+      <p class="tip">يُرجى إبقاء هذه الصفحة مفتوحة ليصلك تنبيه صوتي عند حلول دورك.</p>
+    </div>
+  </div>
+
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+
+  <script>
+    // Replace with your actual Firebase project configuration
+    const firebaseConfig = {
+      apiKey: "YOUR_API_KEY",
+      authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
+      databaseURL: "https://YOUR_PROJECT_ID-default-rtdb.firebaseio.com",
+      projectId: "YOUR_PROJECT_ID",
+      storageBucket: "YOUR_PROJECT_ID.appspot.com",
+      messagingSenderId: "YOUR_SENDER_ID",
+      appId: "YOUR_APP_ID"
+    };
+
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+
+    function getTodayKey() {
+      const now = new Date();
+      const y = now.getFullYear();
+      const m = String(now.getMonth() + 1).padStart(2, "0");
+      const d = String(now.getDate()).padStart(2, "0");
+      return `${y}-${m}-${d}`;
+    }
+
+    const todayKey = getTodayKey();
+    document.getElementById("dateLabel").textContent = `التاريخ: ${todayKey}`;
+
+    const STORAGE_KEY_TICKET = `labQueueTicket_${todayKey}`;
+    const STORAGE_KEY_NAME = `labQueueName_${todayKey}`;
+
+    let myTicketNumber = Number(localStorage.getItem(STORAGE_KEY_TICKET)) || null;
+    let myName = localStorage.getItem(STORAGE_KEY_NAME) || "";
+
+    let audioCtx = null;
+    let alertedTicketNumber = null;
+
+    function unlockPatientAudio() {
+      try {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (AudioContextClass && !audioCtx) {
+          audioCtx = new AudioContextClass();
+        }
+        if (audioCtx && audioCtx.state === "suspended") {
+          audioCtx.resume();
+        }
+        if ("speechSynthesis" in window) {
+          const silentMsg = new SpeechSynthesisUtterance("");
+          silentMsg.volume = 0;
+          window.speechSynthesis.speak(silentMsg);
+        }
+      } catch (e) {}
+    }
+
+    function playPatientAlertSound(ticketNumber) {
+      if ("vibrate" in navigator) {
+        navigator.vibrate([400, 200, 400]);
+      }
+
+      try {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (AudioContextClass && !audioCtx) {
+          audioCtx = new AudioContextClass();
+        }
+        if (audioCtx && audioCtx.state === "suspended") {
+          audioCtx.resume();
+        }
+        if (audioCtx) {
+          const now = audioCtx.currentTime;
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(880, now);
+          osc.frequency.setValueAtTime(1174.66, now + 0.22);
+          gain.gain.setValueAtTime(0.35, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(now);
+          osc.stop(now + 0.46);
+        }
+      } catch (e) {}
+
+      if ("speechSynthesis" in window) {
+        setTimeout(() => {
+          window.speechSynthesis.cancel();
+          const utter = new SpeechSynthesisUtterance(
+            `حان دورك الآن، رقم ${ticketNumber}، يرجى التوجه إلى المعمل`
+          );
+          utter.lang = "ar-SA";
+          window.speechSynthesis.speak(utter);
+        }, 550);
+      }
+    }
+
+    function resetPatientTicket() {
+      localStorage.removeItem(STORAGE_KEY_TICKET);
+      localStorage.removeItem(STORAGE_KEY_NAME);
+      window.location.reload();
+    }
+
+    function showTicketCard(ticketNumber, patientName) {
+      document.getElementById("formSection").style.display = "none";
+      document.getElementById("ticketSection").style.display = "block";
+      document.getElementById("myTicketDisplay").textContent = ticketNumber;
+      document.getElementById("myNameDisplay").textContent = patientName;
+    }
+
+    function handlePatientTurnUpdate(currentServing) {
+      const banner = document.getElementById("turnAlertBanner");
+      if (!banner || !myTicketNumber || typeof currentServing !== "number" || currentServing <= 0) {
+        if (banner) banner.style.display = "none";
+        return;
+      }
+
+      banner.style.display = "block";
+      const diff = currentServing - myTicketNumber;
+      const namePart = myName ? ` (${myName})` : "";
+
+      if (currentServing === myTicketNumber) {
+        banner.style.background = "#dcfce7";
+        banner.style.color = "#166534";
+        banner.innerHTML = `
+          <div>تم النداء على رقمك <strong>${myTicketNumber}</strong>${namePart} الآن، يرجى التوجه إلى المعمل.</div>
+          <button type="button" class="action-btn" onclick="playPatientAlertSound(${myTicketNumber})">استمع للتنبيه</button>
+        `;
+        if (alertedTicketNumber !== myTicketNumber) {
+          alertedTicketNumber = myTicketNumber;
+          playPatientAlertSound(myTicketNumber);
+        }
+      } else if (diff >= 5) {
+        banner.style.background = "#fee2e2";
+        banner.style.color = "#991b1b";
+        banner.innerHTML = `
+          <div>تم نداء اسمك${namePart} (رقم <strong>${myTicketNumber}</strong>) منذ فترة طويلة، والرقم الحالي الآن هو <strong>${currentServing}</strong>. يرجى حجز رقم جديد.</div>
+          <button type="button" class="action-btn" onclick="resetPatientTicket()">حجز رقم جديد</button>
+        `;
+      } else if (diff > 0) {
+        banner.style.background = "#fef3c7";
+        banner.style.color = "#92400e";
+        banner.innerHTML = `
+          <div>تم النداء على رقمك <strong>${myTicketNumber}</strong>${namePart} مؤخراً (الرقم الحالي: <strong>${currentServing}</strong>). يُرجى التوجه إلى المعمل.</div>
+          <button type="button" class="action-btn" onclick="playPatientAlertSound(${myTicketNumber})">نطق التنبيه</button>
+        `;
+      } else {
+        banner.style.background = "#eff6ff";
+        banner.style.color = "#1e40af";
+        banner.textContent = `الرقم الحالي: ${currentServing} — متبقي أمامك تقريباً ${Math.abs(diff)}.`;
+      }
+    }
+
+    async function bookTicket() {
+      unlockPatientAudio();
+
+      const nameInput = document.getElementById("patientName");
+      const errorMsg = document.getElementById("errorMsg");
+      const bookBtn = document.getElementById("bookBtn");
+      const cleanName = nameInput.value.trim();
+
+      errorMsg.textContent = "";
+      if (!cleanName) {
+        errorMsg.textContent = "من فضلك اكتب اسمك أولاً.";
+        return;
+      }
+
+      bookBtn.disabled = true;
+      bookBtn.textContent = "جاري الحجز...";
+
+      try {
+        const lastNumRef = db.ref(`queues/${todayKey}/lastNumber`);
+        const txResult = await lastNumRef.transaction((current) => (current || 0) + 1);
+
+        if (!txResult.committed || !txResult.snapshot.exists()) {
+          throw new Error("Transaction failed");
+        }
+
+        const newTicketNumber = txResult.snapshot.val();
+        const ticketObj = {
+          number: newTicketNumber,
+          name: cleanName,
+          status: "waiting",
+          createdAt: Date.now()
+        };
+
+        await db.ref(`queues/${todayKey}/tickets`).push(ticketObj);
+
+        myTicketNumber = newTicketNumber;
+        myName = cleanName;
+        localStorage.setItem(STORAGE_KEY_TICKET, String(newTicketNumber));
+        localStorage.setItem(STORAGE_KEY_NAME, cleanName);
+
+        showTicketCard(newTicketNumber, cleanName);
+      } catch (err) {
+        errorMsg.textContent = "تعذر إتمام الحجز الآن، حاول مرة أخرى.";
+        bookBtn.disabled = false;
+        bookBtn.textContent = "احصل على رقم";
+      }
+    }
+
+    if (myTicketNumber) {
+      showTicketCard(myTicketNumber, myName);
+    }
+
+    db.ref(`queues/${todayKey}/currentServing`).on("value", (snapshot) => {
+      const val = snapshot.val();
+      handlePatientTurnUpdate(typeof val === "number" ? val : Number(val));
+    });
+  </script>
+</body>
+</html>
